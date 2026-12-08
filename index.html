@@ -1,11 +1,14 @@
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Clipboard Middleman</title>
 
 <style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap');
+
 * {
     box-sizing: border-box;
 }
@@ -15,39 +18,57 @@ html, body {
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #222;
-    font-family: Arial, sans-serif;
+    background: #000;
+    color: #eee;
+    font-family: 'Inter', Arial, sans-serif;
 }
 
-#dropzone {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+#viewport {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: #000;
+    touch-action: none;
 }
 
 #message {
-    color: #aaa;
-    font-size: 20px;
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    color: #777;
+    font-size: 14px;
+    letter-spacing: .2px;
+    pointer-events: none;
 }
 
-#workspace {
-    position: relative;
+#message .symbol {
+    font-size: 35px;
+    color: #555;
+}
+
+#message strong {
+    color: #bbb;
+    font-weight: 600;
+}
+
+#stage {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
     display: none;
-    max-width: 95vw;
-    max-height: 95vh;
     line-height: 0;
 }
 
 #image {
     display: block;
-    max-width: 95vw;
-    max-height: 95vh;
-    object-fit: contain;
+    pointer-events: none;
     user-select: none;
     -webkit-user-drag: none;
-    pointer-events: none;
 }
 
 #annotations {
@@ -55,73 +76,221 @@ html, body {
     inset: 0;
     width: 100%;
     height: 100%;
-    cursor: crosshair;
     touch-action: none;
+    cursor: crosshair;
 }
+
+/* Toolbar */
 
 #toolbar {
     position: fixed;
-    top: 15px;
+    top: 16px;
     left: 50%;
     transform: translateX(-50%);
     display: none;
-    align-items: center;
-    gap: 7px;
-    padding: 9px 12px;
-    background: #333;
-    border: 1px solid #555;
+    flex-direction: column;
+    background: #171717;
+    border: 1px solid #353535;
     border-radius: 12px;
-    z-index: 10;
-    box-shadow: 0 4px 15px #0008;
-    line-height: normal;
+    padding: 7px;
+    gap: 7px;
+    z-index: 100;
+    box-shadow: 0 8px 35px #0009;
+    user-select: none;
+    white-space: nowrap;
 }
 
-#toolbar button {
-    border: none;
+#dragHandle {
+    height: 17px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    cursor: grab;
+    color: #666;
+}
+
+#dragHandle:active {
+    cursor: grabbing;
+}
+
+#dragHandle::after {
+    content: "";
+    width: 32px;
+    height: 3px;
+    border-radius: 5px;
+    background: #555;
+}
+
+#tools {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+button {
+    font-family: inherit;
+    color: #ddd;
+    background: #252525;
+    border: 1px solid transparent;
     border-radius: 7px;
-    padding: 8px 11px;
-    background: #484848;
-    color: white;
+    height: 32px;
+    min-width: 32px;
+    padding: 0 9px;
+    font-size: 12px;
     cursor: pointer;
-    font-size: 13px;
+    transition: background .12s, border-color .12s;
 }
 
-#toolbar button:hover {
-    background: #606060;
+button:hover {
+    background: #353535;
 }
 
-#toolbar button.active {
-    background: #1769aa;
-    outline: 1px solid #65baff;
+button.active {
+    background: #303b49;
+    border-color: #506c89;
+    color: #fff;
 }
 
-.color {
-    width: 23px;
-    height: 23px;
-    padding: 0 !important;
-    border-radius: 50% !important;
-    border: 2px solid #aaa !important;
+button:disabled {
+    opacity: .3;
+    cursor: default;
 }
 
-.color.active {
-    outline: 2px solid white;
-    outline-offset: 2px;
-}
-
-#size {
-    width: 65px;
-    accent-color: #65baff;
+button svg {
+    width: 16px;
+    height: 16px;
+    display: block;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .separator {
     width: 1px;
-    height: 25px;
-    background: #666;
+    height: 22px;
+    background: #3a3a3a;
+    margin: 0 3px;
+    flex-shrink: 0;
+}
+
+/* Colors */
+
+.color {
+    width: 19px;
+    height: 19px;
+    min-width: 19px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid #555;
+    margin: 0 2px;
+}
+
+.color.active {
+    outline: 1px solid white;
+    outline-offset: 2px;
+    border-color: white;
+}
+
+#customColor {
+    width: 23px;
+    height: 23px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+}
+
+/* Brush size and preview */
+
+#brushControl {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 5px;
+}
+
+#brushPreview {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+#brushDot {
+    width: 8px;
+    height: 8px;
+    background: #ff3333;
+    border-radius: 50%;
+    max-width: 28px;
+    max-height: 28px;
+}
+
+#size {
+    width: 75px;
+    accent-color: #aaa;
+    cursor: pointer;
+}
+
+#sizeValue {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    color: #888;
+    width: 22px;
+    text-align: right;
+}
+
+/* Zoom status */
+
+#zoomInfo {
+    position: fixed;
+    bottom: 17px;
+    left: 17px;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 11px;
+    border-radius: 7px;
+    border: 1px solid #333;
+    background: #171717;
+    color: #aaa;
+    font: 11px 'DM Mono', monospace;
+    z-index: 50;
+}
+
+#zoomInfo button {
+    height: 23px;
+    min-width: 35px;
+    padding: 0 6px;
+    font-size: 10px;
+}
+
+/* Feedback */
+
+#feedback {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 9px 15px;
+    border: 1px solid #444;
+    background: #202020;
+    border-radius: 7px;
+    font-size: 12px;
+    color: #ddd;
+    z-index: 200;
+    pointer-events: none;
 }
 
 @media(max-width: 650px) {
     #toolbar {
-        width: 96%;
+        max-width: 96vw;
+    }
+
+    #tools {
         flex-wrap: wrap;
         justify-content: center;
     }
@@ -131,314 +300,782 @@ html, body {
 
 <body>
 
-<div id="dropzone">
-    <div id="message">Press Ctrl+V to paste an image</div>
+<div id="viewport">
+    <div id="message">
+        <div class="symbol">⌁</div>
+        <strong>Clipboard Middleman</strong>
+        <span>Paste an image with Ctrl + V</span>
+    </div>
+
+    <div id="stage">
+        <img id="image" draggable="false">
+        <canvas id="annotations"></canvas>
+    </div>
 </div>
 
 <div id="toolbar">
 
-    <button id="pen" class="active">✏️ Pen</button>
-    <button id="eraser">🧽 Eraser</button>
+    <div id="dragHandle" title="Drag to move toolbar"></div>
 
-    <div class="separator"></div>
+    <div id="tools">
 
-    <button class="color active" data-color="#ff3333"
-        style="background:#ff3333"></button>
+        <button id="undo" title="Undo (Ctrl+Z)" disabled>
+            <svg viewBox="0 0 24 24">
+                <path d="M9 14L4 9l5-5"/>
+                <path d="M4 9h10a6 6 0 0 1 0 12h-2"/>
+            </svg>
+        </button>
 
-    <button class="color" data-color="#ffff00"
-        style="background:#ffff00"></button>
+        <button id="redo" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>
+            <svg viewBox="0 0 24 24">
+                <path d="M15 14l5-5-5-5"/>
+                <path d="M20 9H10a6 6 0 0 0 0 12h2"/>
+            </svg>
+        </button>
 
-    <button class="color" data-color="#00ff88"
-        style="background:#00ff88"></button>
+        <div class="separator"></div>
 
-    <button class="color" data-color="#3399ff"
-        style="background:#3399ff"></button>
+        <button id="pen" class="active" title="Pen">✎</button>
+        <button id="eraser" title="Eraser">⌫</button>
 
-    <button class="color" data-color="#ffffff"
-        style="background:#ffffff"></button>
+        <div class="separator"></div>
 
-    <button class="color" data-color="#000000"
-        style="background:#000000"></button>
+        <button class="color active" data-color="#ff3333"
+            style="background:#ff3333"></button>
 
-    <div class="separator"></div>
+        <button class="color" data-color="#ffff00"
+            style="background:#ffff00"></button>
 
-    <input type="range" id="size"
-        min="2" max="60" value="8" title="Brush size">
+        <button class="color" data-color="#00e887"
+            style="background:#00e887"></button>
 
-    <button id="clear">Clear</button>
-    <button id="copy">Copy</button>
-    <button id="save">Save</button>
+        <button class="color" data-color="#3399ff"
+            style="background:#3399ff"></button>
 
+        <button class="color" data-color="#ffffff"
+            style="background:#ffffff"></button>
+
+        <button class="color" data-color="#000000"
+            style="background:#000000"></button>
+
+        <input type="color" id="customColor"
+            value="#ff3333" title="Custom color">
+
+        <div class="separator"></div>
+
+        <div id="brushControl">
+
+            <div id="brushPreview">
+                <div id="brushDot"></div>
+            </div>
+
+            <input type="range" id="size"
+                min="2" max="60" value="8">
+
+            <span id="sizeValue">8</span>
+
+        </div>
+
+        <div class="separator"></div>
+
+        <button id="clear" title="Clear all annotations">Clear</button>
+        <button id="copy" title="Copy annotated image">Copy</button>
+        <button id="save" title="Save annotated image">Save</button>
+
+    </div>
+</div>
+
+<div id="zoomInfo">
+    <span id="zoomValue">100%</span>
+    <button id="fit">Fit</button>
+    <button id="resetZoom">1:1</button>
 </div>
 
 <script>
-const dropzone = document.getElementById("dropzone");
-const toolbar = document.getElementById("toolbar");
+const $ = id => document.getElementById(id);
+
+const viewport = $("viewport");
+const stage = $("stage");
+const imageElement = $("image");
+const canvas = $("annotations");
+const ctx = canvas.getContext("2d");
 
 let image = null;
-let annotationCanvas = null;
-let ctx = null;
+let loaded = false;
 
-let drawing = false;
 let color = "#ff3333";
 let brushSize = 8;
 let tool = "pen";
 
-// Paste image
-document.addEventListener("paste", function(event) {
+let drawing = false;
+let spaceDown = false;
+let panning = false;
+let lastPointer = null;
+
+let scale = 1;
+let panX = 0;
+let panY = 0;
+
+const MIN_ZOOM = 0.05;
+const MAX_ZOOM = 10;
+
+// ------------------------------------
+// IMAGE LOADING
+// ------------------------------------
+
+document.addEventListener("paste", event => {
+
     const items = event.clipboardData.items;
 
     for (const item of items) {
-        if (item.type.startsWith("image/")) {
-            const file = item.getAsFile();
-            const reader = new FileReader();
 
-            reader.onload = function(e) {
-                loadImage(e.target.result);
-            };
+        if (!item.type.startsWith("image/")) continue;
 
-            reader.readAsDataURL(file);
-            event.preventDefault();
-            break;
-        }
+        const file = item.getAsFile();
+        if (!file) continue;
+
+        const reader = new FileReader();
+
+        reader.onload = e => loadImage(e.target.result);
+
+        reader.readAsDataURL(file);
+        event.preventDefault();
+        break;
     }
 });
 
 function loadImage(src) {
+
     const img = new Image();
 
-    img.onload = function() {
+    img.onload = () => {
+
         image = img;
+        loaded = true;
 
-        dropzone.innerHTML = "";
+        imageElement.src = src;
 
-        const workspace = document.createElement("div");
-        workspace.id = "workspace";
+        imageElement.style.width = img.naturalWidth + "px";
+        imageElement.style.height = img.naturalHeight + "px";
 
-        const imgElement = document.createElement("img");
-        imgElement.id = "image";
-        imgElement.src = src;
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
 
-        annotationCanvas = document.createElement("canvas");
-        annotationCanvas.id = "annotations";
+        stage.style.display = "block";
+        $("message").style.display = "none";
+        $("toolbar").style.display = "flex";
+        $("zoomInfo").style.display = "flex";
 
-        annotationCanvas.width = img.naturalWidth;
-        annotationCanvas.height = img.naturalHeight;
-
-        ctx = annotationCanvas.getContext("2d");
-
-        workspace.appendChild(imgElement);
-        workspace.appendChild(annotationCanvas);
-
-        dropzone.appendChild(workspace);
-
-        workspace.style.display = "block";
-        toolbar.style.display = "flex";
-
-        setupDrawing();
+        resetHistory();
+        fitImage();
     };
+
+    img.onerror = () => showMessage("Couldn't load this image");
 
     img.src = src;
 }
 
-// Drawing
-function setupDrawing() {
+// ------------------------------------
+// IMAGE TRANSFORM / ZOOM
+// ------------------------------------
 
-    annotationCanvas.addEventListener("pointerdown", function(e) {
-        drawing = true;
+function applyTransform() {
 
-        annotationCanvas.setPointerCapture(e.pointerId);
+    stage.style.transform =
+        `translate(${panX}px, ${panY}px) scale(${scale})`;
 
-        const pos = getPosition(e);
-
-        ctx.beginPath();
-        ctx.moveTo(pos.x, pos.y);
-
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.lineWidth = brushSize;
-
-        if (tool === "eraser") {
-            ctx.globalCompositeOperation = "destination-out";
-        } else {
-            ctx.globalCompositeOperation = "source-over";
-            ctx.strokeStyle = color;
-        }
-
-        ctx.lineTo(pos.x + 0.01, pos.y + 0.01);
-        ctx.stroke();
-    });
-
-    annotationCanvas.addEventListener("pointermove", function(e) {
-        if (!drawing) return;
-
-        const pos = getPosition(e);
-
-        ctx.lineTo(pos.x, pos.y);
-        ctx.stroke();
-    });
-
-    function stopDrawing() {
-        drawing = false;
-        ctx.beginPath();
-    }
-
-    annotationCanvas.addEventListener("pointerup", stopDrawing);
-    annotationCanvas.addEventListener("pointercancel", stopDrawing);
-    annotationCanvas.addEventListener("lostpointercapture", stopDrawing);
+    $("zoomValue").textContent =
+        Math.round(scale * 100) + "%";
 }
 
-function getPosition(e) {
-    const rect = annotationCanvas.getBoundingClientRect();
+function fitImage() {
+
+    if (!loaded) return;
+
+    const padding = 40;
+
+    scale = Math.min(
+        (viewport.clientWidth - padding) / image.naturalWidth,
+        (viewport.clientHeight - padding) / image.naturalHeight,
+        1
+    );
+
+    scale = Math.max(scale, MIN_ZOOM);
+
+    panX = (viewport.clientWidth - image.naturalWidth * scale) / 2;
+    panY = (viewport.clientHeight - image.naturalHeight * scale) / 2;
+
+    applyTransform();
+}
+
+function zoomAt(newScale, x, y) {
+
+    newScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newScale));
+
+    const imageX = (x - panX) / scale;
+    const imageY = (y - panY) / scale;
+
+    panX = x - imageX * newScale;
+    panY = y - imageY * newScale;
+
+    scale = newScale;
+
+    applyTransform();
+}
+
+viewport.addEventListener("wheel", event => {
+
+    if (!loaded) return;
+
+    event.preventDefault();
+
+    const rect = viewport.getBoundingClientRect();
+
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+
+    const factor = Math.exp(-event.deltaY * 0.002);
+
+    zoomAt(scale * factor, x, y);
+
+}, { passive: false });
+
+$("fit").onclick = fitImage;
+
+$("resetZoom").onclick = () => {
+
+    if (!loaded) return;
+
+    zoomAt(
+        1,
+        viewport.clientWidth / 2,
+        viewport.clientHeight / 2
+    );
+};
+
+window.addEventListener("resize", () => {
+    if (loaded) fitImage();
+});
+
+// ------------------------------------
+// DRAWING
+// ------------------------------------
+
+function getPosition(event) {
+
+    const rect = canvas.getBoundingClientRect();
 
     return {
-        x: (e.clientX - rect.left) *
-            (annotationCanvas.width / rect.width),
-
-        y: (e.clientY - rect.top) *
-            (annotationCanvas.height / rect.height)
+        x: (event.clientX - rect.left) * canvas.width / rect.width,
+        y: (event.clientY - rect.top) * canvas.height / rect.height
     };
 }
 
-// Tools
-document.getElementById("pen").onclick = function() {
-    tool = "pen";
-    this.classList.add("active");
-    document.getElementById("eraser").classList.remove("active");
-};
+function setupBrush() {
 
-document.getElementById("eraser").onclick = function() {
-    tool = "eraser";
-    this.classList.add("active");
-    document.getElementById("pen").classList.remove("active");
-};
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = brushSize;
 
-// Colors
+    if (tool === "eraser") {
+
+        ctx.globalCompositeOperation = "destination-out";
+
+    } else {
+
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = color;
+    }
+}
+
+canvas.addEventListener("pointerdown", event => {
+
+    if (!loaded) return;
+
+    if (spaceDown || event.button === 1) {
+        startPan(event);
+        return;
+    }
+
+    if (event.button !== 0) return;
+
+    drawing = true;
+
+    canvas.setPointerCapture(event.pointerId);
+
+    saveBeforeStroke();
+
+    const pos = getPosition(event);
+
+    setupBrush();
+
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+
+    // Makes even a single click visible
+    ctx.lineTo(pos.x + 0.01, pos.y + 0.01);
+    ctx.stroke();
+
+});
+
+canvas.addEventListener("pointermove", event => {
+
+    if (panning) {
+
+        panX += event.clientX - lastPointer.x;
+        panY += event.clientY - lastPointer.y;
+
+        lastPointer = {
+            x: event.clientX,
+            y: event.clientY
+        };
+
+        applyTransform();
+        return;
+    }
+
+    if (!drawing) return;
+
+    const pos = getPosition(event);
+
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+
+});
+
+function stopInteraction() {
+
+    if (drawing) {
+        drawing = false;
+        ctx.beginPath();
+        saveAfterStroke();
+    }
+
+    if (panning) {
+        panning = false;
+        viewport.style.cursor = "";
+    }
+}
+
+canvas.addEventListener("pointerup", stopInteraction);
+canvas.addEventListener("pointercancel", stopInteraction);
+canvas.addEventListener("lostpointercapture", stopInteraction);
+
+// ------------------------------------
+// PAN
+// ------------------------------------
+
+function startPan(event) {
+
+    panning = true;
+
+    canvas.setPointerCapture(event.pointerId);
+
+    lastPointer = {
+        x: event.clientX,
+        y: event.clientY
+    };
+
+    viewport.style.cursor = "grabbing";
+}
+
+document.addEventListener("keydown", event => {
+
+    if (event.code === "Space" && !event.repeat) {
+        spaceDown = true;
+        if (!drawing) viewport.style.cursor = "grab";
+    }
+
+});
+
+document.addEventListener("keyup", event => {
+
+    if (event.code === "Space") {
+        spaceDown = false;
+        if (!panning) viewport.style.cursor = "";
+    }
+
+});
+
+window.addEventListener("blur", () => {
+    spaceDown = false;
+    stopInteraction();
+});
+
+// ------------------------------------
+// UNDO / REDO HISTORY
+// ------------------------------------
+
+let history = [];
+let historyIndex = 0;
+let strokeBefore = null;
+
+const MAX_HISTORY = 20;
+
+function snapshot() {
+
+    return ctx.getImageData(
+        0, 0, canvas.width, canvas.height
+    );
+}
+
+function restore(data) {
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.putImageData(data, 0, 0);
+}
+
+function resetHistory() {
+
+    history = [];
+    historyIndex = 0;
+    updateHistoryButtons();
+}
+
+function saveBeforeStroke() {
+
+    strokeBefore = snapshot();
+}
+
+function saveAfterStroke() {
+
+    if (!strokeBefore) return;
+
+    history.splice(historyIndex);
+
+    history.push({
+        before: strokeBefore,
+        after: snapshot()
+    });
+
+    if (history.length > MAX_HISTORY) {
+        history.shift();
+    }
+
+    historyIndex = history.length;
+    strokeBefore = null;
+
+    updateHistoryButtons();
+}
+
+function addHistoryAction(before, after) {
+
+    history.splice(historyIndex);
+
+    history.push({ before, after });
+
+    if (history.length > MAX_HISTORY) {
+        history.shift();
+    }
+
+    historyIndex = history.length;
+
+    updateHistoryButtons();
+}
+
+function undo() {
+
+    if (!loaded || historyIndex === 0) return;
+
+    historyIndex--;
+
+    restore(history[historyIndex].before);
+
+    updateHistoryButtons();
+}
+
+function redo() {
+
+    if (!loaded || historyIndex >= history.length) return;
+
+    restore(history[historyIndex].after);
+
+    historyIndex++;
+
+    updateHistoryButtons();
+}
+
+function updateHistoryButtons() {
+
+    $("undo").disabled = historyIndex === 0;
+    $("redo").disabled = historyIndex >= history.length;
+}
+
+$("undo").onclick = undo;
+$("redo").onclick = redo;
+
+// ------------------------------------
+// TOOL SELECTION
+// ------------------------------------
+
+function setTool(newTool) {
+
+    tool = newTool;
+
+    $("pen").classList.toggle("active", tool === "pen");
+    $("eraser").classList.toggle("active", tool === "eraser");
+
+    canvas.style.cursor =
+        tool === "eraser" ? "cell" : "crosshair";
+}
+
+$("pen").onclick = () => setTool("pen");
+$("eraser").onclick = () => setTool("eraser");
+
 document.querySelectorAll(".color").forEach(button => {
-    button.onclick = function() {
-        color = this.dataset.color;
+
+    button.onclick = () => {
+
+        color = button.dataset.color;
 
         document.querySelectorAll(".color").forEach(b =>
             b.classList.remove("active")
         );
 
-        this.classList.add("active");
+        button.classList.add("active");
 
-        tool = "pen";
-        document.getElementById("pen").classList.add("active");
-        document.getElementById("eraser").classList.remove("active");
+        $("customColor").value = color;
+
+        $("brushDot").style.background = color;
+
+        setTool("pen");
     };
+
 });
 
-// Brush size
-document.getElementById("size").oninput = function() {
-    brushSize = Number(this.value);
-};
+$("customColor").oninput = event => {
 
-// Clear annotations
-document.getElementById("clear").onclick = function() {
-    if (!ctx) return;
+    color = event.target.value;
 
-    ctx.clearRect(
-        0, 0,
-        annotationCanvas.width,
-        annotationCanvas.height
+    document.querySelectorAll(".color").forEach(b =>
+        b.classList.remove("active")
     );
+
+    $("brushDot").style.background = color;
+
+    setTool("pen");
 };
 
-// Create combined image
+// ------------------------------------
+// BRUSH PREVIEW
+// ------------------------------------
+
+$("size").oninput = event => {
+
+    brushSize = Number(event.target.value);
+
+    $("sizeValue").textContent = brushSize;
+
+    $("brushDot").style.width =
+        Math.min(brushSize, 28) + "px";
+
+    $("brushDot").style.height =
+        Math.min(brushSize, 28) + "px";
+};
+
+// ------------------------------------
+// CLEAR
+// ------------------------------------
+
+$("clear").onclick = () => {
+
+    if (!loaded) return;
+
+    const before = snapshot();
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const after = snapshot();
+
+    addHistoryAction(before, after);
+};
+
+// ------------------------------------
+// EXPORT
+// ------------------------------------
+
 function getCombinedImage() {
-    if (!image) return null;
 
-    const canvas = document.createElement("canvas");
+    if (!loaded) return null;
 
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
+    const output = document.createElement("canvas");
 
-    const c = canvas.getContext("2d");
+    output.width = image.naturalWidth;
+    output.height = image.naturalHeight;
+
+    const c = output.getContext("2d");
 
     c.drawImage(image, 0, 0);
-    c.drawImage(annotationCanvas, 0, 0);
+    c.drawImage(canvas, 0, 0);
 
-    return canvas;
+    return output;
 }
 
-// Copy annotated image
-async function copyImage() {
-    const canvas = getCombinedImage();
-    if (!canvas) return;
-
-    canvas.toBlob(async function(blob) {
-        if (!blob) return;
-
-        try {
-            await navigator.clipboard.write([
-                new ClipboardItem({
-                    "image/png": blob
-                })
-            ]);
-
-            showMessage("Copied!");
-        } catch(e) {
-            showMessage("Copy unavailable - use Save");
-        }
-    }, "image/png");
-}
-
-// Save annotated image
-function saveImage() {
-    const canvas = getCombinedImage();
-    if (!canvas) return;
-
-    const link = document.createElement("a");
-
-    link.download = "annotated-image.png";
-    link.href = canvas.toDataURL("image/png");
-
-    link.click();
-}
-
-// Buttons
-document.getElementById("copy").onclick = copyImage;
-document.getElementById("save").onclick = saveImage;
-
-// Ctrl+C copies the combined image
-document.addEventListener("keydown", function(e) {
-    if ((e.ctrlKey || e.metaKey) &&
-        e.key.toLowerCase() === "c" && image) {
-
-        e.preventDefault();
-        copyImage();
-    }
-});
-
-// Small feedback
 function showMessage(message) {
-    const old = document.getElementById("feedback");
+
+    const old = $("feedback");
     if (old) old.remove();
 
     const el = document.createElement("div");
+
     el.id = "feedback";
     el.textContent = message;
 
-    el.style.cssText = `
-        position:fixed;
-        bottom:20px;
-        left:50%;
-        transform:translateX(-50%);
-        background:#444;
-        color:white;
-        padding:10px 18px;
-        border-radius:8px;
-        z-index:20;
-        font-size:14px;
-    `;
-
     document.body.appendChild(el);
 
-    setTimeout(() => el.remove(), 1800);
+    setTimeout(() => el.remove(), 1700);
 }
-</script>
 
+async function copyImage() {
+
+    const output = getCombinedImage();
+    if (!output) return;
+
+    if (!navigator.clipboard || !window.ClipboardItem) {
+        showMessage("Clipboard unavailable - try Save");
+        return;
+    }
+
+    output.toBlob(async blob => {
+
+        if (!blob) return;
+
+        try {
+
+            await navigator.clipboard.write([
+                new ClipboardItem({ "image/png": blob })
+            ]);
+
+            showMessage("Image copied");
+
+        } catch(error) {
+
+            showMessage("Copy failed - try Save");
+
+        }
+
+    }, "image/png");
+}
+
+function saveImage() {
+
+    const output = getCombinedImage();
+    if (!output) return;
+
+    output.toBlob(blob => {
+
+        if (!blob) return;
+
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+
+        link.download = "annotated-image.png";
+        link.href = url;
+
+        link.click();
+
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    }, "image/png");
+}
+
+$("copy").onclick = copyImage;
+$("save").onclick = saveImage;
+
+// ------------------------------------
+// KEYBOARD SHORTCUTS
+// ------------------------------------
+
+document.addEventListener("keydown", event => {
+
+    const key = event.key.toLowerCase();
+
+    const modifier = event.ctrlKey || event.metaKey;
+
+    if (!modifier) return;
+
+    // Don't hijack shortcuts when editing an input
+    if (event.target.matches("input, textarea")) return;
+
+    if (key === "z") {
+
+        event.preventDefault();
+
+        if (event.shiftKey) redo();
+        else undo();
+
+    } else if (key === "y") {
+
+        event.preventDefault();
+        redo();
+
+    } else if (key === "c" && loaded) {
+
+        event.preventDefault();
+        copyImage();
+
+    }
+
+});
+
+// ------------------------------------
+// DRAGGABLE TOOLBAR
+// ------------------------------------
+
+const toolbar = $("toolbar");
+const dragHandle = $("dragHandle");
+
+let draggingToolbar = false;
+let toolbarOffsetX = 0;
+let toolbarOffsetY = 0;
+
+dragHandle.addEventListener("pointerdown", event => {
+
+    draggingToolbar = true;
+
+    const rect = toolbar.getBoundingClientRect();
+
+    toolbar.style.left = rect.left + "px";
+    toolbar.style.top = rect.top + "px";
+    toolbar.style.transform = "none";
+
+    toolbarOffsetX = event.clientX - rect.left;
+    toolbarOffsetY = event.clientY - rect.top;
+
+    dragHandle.setPointerCapture(event.pointerId);
+
+    event.preventDefault();
+
+});
+
+dragHandle.addEventListener("pointermove", event => {
+
+    if (!draggingToolbar) return;
+
+    const maxX = window.innerWidth - toolbar.offsetWidth;
+    const maxY = window.innerHeight - toolbar.offsetHeight;
+
+    const x = Math.max(0, Math.min(
+        maxX, event.clientX - toolbarOffsetX
+    ));
+
+    const y = Math.max(0, Math.min(
+        maxY, event.clientY - toolbarOffsetY
+    ));
+
+    toolbar.style.left = x + "px";
+    toolbar.style.top = y + "px";
+
+});
+
+function stopToolbarDrag() {
+    draggingToolbar = false;
+}
+
+dragHandle.addEventListener("pointerup", stopToolbarDrag);
+dragHandle.addEventListener("pointercancel", stopToolbarDrag);
+
+</script>
 </body>
 </html>
