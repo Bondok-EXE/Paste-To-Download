@@ -18,7 +18,7 @@ html, body {
     overflow: hidden;
     background: #000;
     color: #eee;
-    font-family: 'Inter', Arial, sans-serif;
+    font-family: Inter, Arial, sans-serif;
 }
 
 #viewport {
@@ -77,7 +77,7 @@ html, body {
     cursor: crosshair;
 }
 
-/* Toolbar */
+/* TOOLBAR */
 
 #toolbar {
     position: fixed;
@@ -103,6 +103,7 @@ html, body {
     justify-content: center;
     align-items: center;
     cursor: grab;
+    touch-action: none;
 }
 
 #dragHandle:active { cursor: grabbing; }
@@ -166,7 +167,7 @@ button svg {
     flex-shrink: 0;
 }
 
-/* Colors */
+/* COLORS */
 
 .color {
     width: 19px;
@@ -193,7 +194,7 @@ button svg {
     cursor: pointer;
 }
 
-/* Brush */
+/* BRUSH */
 
 #brushControl {
     display: flex;
@@ -227,14 +228,13 @@ button svg {
 }
 
 #sizeValue {
-    font-family: 'DM Mono', monospace;
-    font-size: 10px;
+    font: 10px 'DM Mono', monospace;
     color: #888;
     width: 22px;
     text-align: right;
 }
 
-/* Zoom status */
+/* ZOOM PANEL */
 
 #zoomInfo {
     position: fixed;
@@ -242,9 +242,9 @@ button svg {
     left: 17px;
     display: none;
     align-items: center;
-    gap: 8px;
-    padding: 8px 11px;
-    border-radius: 7px;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: 9px;
     border: 1px solid #333;
     background: #171717;
     color: #aaa;
@@ -252,14 +252,24 @@ button svg {
     z-index: 50;
 }
 
+#zoomValue {
+    min-width: 42px;
+    text-align: center;
+    color: #ddd;
+}
+
+#zoomSlider {
+    width: 115px;
+    accent-color: #aaa;
+    cursor: pointer;
+}
+
 #zoomInfo button {
-    height: 23px;
+    height: 25px;
     min-width: 35px;
     padding: 0 6px;
     font-size: 10px;
 }
-
-/* Feedback */
 
 #feedback {
     position: fixed;
@@ -277,10 +287,7 @@ button svg {
 }
 
 @media(max-width: 650px) {
-    #toolbar {
-        max-width: 96vw;
-    }
-
+    #toolbar { max-width: 96vw; }
     #tools {
         flex-wrap: wrap;
         justify-content: center;
@@ -357,7 +364,6 @@ button svg {
         <div class="separator"></div>
 
         <div id="brushControl">
-
             <div id="brushPreview">
                 <div id="brushDot"></div>
             </div>
@@ -366,7 +372,6 @@ button svg {
                 min="2" max="60" value="8">
 
             <span id="sizeValue">8</span>
-
         </div>
 
         <div class="separator"></div>
@@ -380,6 +385,9 @@ button svg {
 
 <div id="zoomInfo">
     <span id="zoomValue">100%</span>
+    <input type="range" id="zoomSlider"
+        min="1" max="500" value="100" step="1"
+        title="Zoom">
     <button id="fit">Fit</button>
     <button id="resetZoom">1:1</button>
 </div>
@@ -409,7 +417,9 @@ let scale = 1;
 let panX = 0;
 let panY = 0;
 
-const MIN_ZOOM = 0.05;
+let fitScale = 1;
+
+const MAX_ZOOM = 5;
 const MAX_HISTORY = 20;
 
 // ------------------------------------
@@ -469,16 +479,52 @@ function loadImage(src) {
 }
 
 // ------------------------------------
-// IMAGE POSITION AND ZOOM
+// ZOOM AND POSITION
 // ------------------------------------
 
+function clampPosition() {
+
+    const width = image.naturalWidth * scale;
+    const height = image.naturalHeight * scale;
+
+    /*
+       Allow the image to move almost completely
+       outside the viewport.
+
+       Horizontal:
+       - Right edge cannot pass the left edge.
+       - Left edge cannot pass the right edge.
+
+       Vertical:
+       - Bottom edge cannot pass the top edge.
+       - Top edge cannot pass the bottom edge.
+    */
+
+    panX = Math.max(
+        -width,
+        Math.min(viewport.clientWidth, panX)
+    );
+
+    panY = Math.max(
+        -height,
+        Math.min(viewport.clientHeight, panY)
+    );
+}
+
 function applyTransform() {
+
+    if (!loaded) return;
+
+    clampPosition();
 
     stage.style.transform =
         `translate(${panX}px, ${panY}px) scale(${scale})`;
 
     $("zoomValue").textContent =
         Math.round(scale * 100) + "%";
+
+    $("zoomSlider").value =
+        Math.round(scale * 100);
 }
 
 function fitImage() {
@@ -487,19 +533,64 @@ function fitImage() {
 
     const padding = 40;
 
-    scale = Math.min(
+    fitScale = Math.min(
         (viewport.clientWidth - padding) / image.naturalWidth,
         (viewport.clientHeight - padding) / image.naturalHeight,
         1
     );
 
-    scale = Math.max(scale, MIN_ZOOM);
+    fitScale = Math.max(fitScale, 0.01);
+
+    scale = fitScale;
 
     panX = (viewport.clientWidth - image.naturalWidth * scale) / 2;
     panY = (viewport.clientHeight - image.naturalHeight * scale) / 2;
 
+    $("zoomSlider").min = Math.ceil(fitScale * 100);
+
     applyTransform();
 }
+
+// Zoom around a specific point.
+
+function zoomAt(newScale, x, y) {
+
+    if (!loaded) return;
+
+    newScale = Math.max(
+        fitScale,
+        Math.min(MAX_ZOOM, newScale)
+    );
+
+    const imageX = (x - panX) / scale;
+    const imageY = (y - panY) / scale;
+
+    panX = x - imageX * newScale;
+    panY = y - imageY * newScale;
+
+    scale = newScale;
+
+    applyTransform();
+}
+
+// Slider zooms around the center of the viewport.
+
+function sliderZoom(value) {
+
+    if (!loaded) return;
+
+    const rect = viewport.getBoundingClientRect();
+
+    zoomAt(
+        Number(value) / 100,
+        rect.width / 2,
+        rect.height / 2
+    );
+}
+
+$("zoomSlider").addEventListener("input", event => {
+    sliderZoom(event.target.value);
+});
 
 $("fit").onclick = fitImage;
 
@@ -507,16 +598,15 @@ $("resetZoom").onclick = () => {
 
     if (!loaded) return;
 
-    scale = 1;
-
-    panX = (viewport.clientWidth - image.naturalWidth) / 2;
-    panY = (viewport.clientHeight - image.naturalHeight) / 2;
-
-    applyTransform();
+    zoomAt(
+        1,
+        viewport.clientWidth / 2,
+        viewport.clientHeight / 2
+    );
 };
 
 // ------------------------------------
-// MOUSE WHEEL = MOVEMENT, NEVER ZOOM
+// SCROLL AND TRACKPAD ZOOM
 // ------------------------------------
 
 viewport.addEventListener("wheel", event => {
@@ -525,30 +615,59 @@ viewport.addEventListener("wheel", event => {
 
     event.preventDefault();
 
+    // Ctrl + wheel is how Chromium reports
+    // trackpad pinch gestures.
+
     if (event.ctrlKey) {
 
-        // Ctrl + wheel = horizontal movement
-        panX -= event.deltaY;
+        const rect = viewport.getBoundingClientRect();
+
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+
+        // Increased sensitivity for a more
+        // responsive, Chrome-like pinch zoom.
+        const factor = Math.exp(-event.deltaY * 0.01);
+
+        zoomAt(scale * factor, x, y);
 
     } else {
 
-        // Normal wheel = vertical movement
-        panY -= event.deltaY;
+        if (event.shiftKey) {
+            panX -= event.deltaY;
+        } else {
+            panX -= event.deltaX;
+            panY -= event.deltaY;
+        }
 
-        // Trackpad horizontal movement
-        panX -= event.deltaX;
+        applyTransform();
     }
-
-    applyTransform();
 
 }, { passive: false });
 
 window.addEventListener("resize", () => {
-    if (loaded) fitImage();
+
+    if (!loaded) return;
+
+    fitScale = Math.min(
+        (viewport.clientWidth - 40) / image.naturalWidth,
+        (viewport.clientHeight - 40) / image.naturalHeight,
+        1
+    );
+
+    fitScale = Math.max(fitScale, 0.01);
+
+    $("zoomSlider").min = Math.ceil(fitScale * 100);
+
+    if (scale < fitScale) {
+        fitImage();
+    } else {
+        applyTransform();
+    }
 });
 
 // ------------------------------------
-// PAN WITH CTRL / SPACE / MIDDLE MOUSE
+// PAN
 // ------------------------------------
 
 function startPan(event) {
@@ -620,9 +739,6 @@ function setupBrush() {
     }
 }
 
-// One unified pointer handler.
-// Navigation takes priority over drawing.
-
 canvas.addEventListener("pointerdown", event => {
 
     if (!loaded) return;
@@ -648,7 +764,6 @@ canvas.addEventListener("pointerdown", event => {
 
     ctx.beginPath();
     ctx.moveTo(pos.x, pos.y);
-
     ctx.lineTo(pos.x + 0.01, pos.y + 0.01);
     ctx.stroke();
 
@@ -675,7 +790,6 @@ function stopInteraction() {
     if (drawing) {
 
         drawing = false;
-
         ctx.beginPath();
 
         saveAfterStroke();
@@ -689,14 +803,16 @@ canvas.addEventListener("pointercancel", stopInteraction);
 canvas.addEventListener("lostpointercapture", stopInteraction);
 
 // ------------------------------------
-// SPACE BAR NAVIGATION
+// SPACE BAR PAN
 // ------------------------------------
 
 document.addEventListener("keydown", event => {
 
-    if (event.code === "Space" &&
+    if (
+        event.code === "Space" &&
         !event.repeat &&
-        !event.target.matches("input, textarea")) {
+        !event.target.matches("input, textarea")
+    ) {
 
         spaceDown = true;
 
@@ -728,7 +844,7 @@ window.addEventListener("blur", () => {
 });
 
 // ------------------------------------
-// UNDO / REDO HISTORY
+// UNDO / REDO
 // ------------------------------------
 
 let history = [];
@@ -745,7 +861,6 @@ function snapshot() {
 function restore(data) {
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-
     ctx.putImageData(data, 0, 0);
 }
 
@@ -758,7 +873,6 @@ function resetHistory() {
 }
 
 function saveBeforeStroke() {
-
     strokeBefore = snapshot();
 }
 
@@ -860,7 +974,6 @@ document.querySelectorAll(".color").forEach(button => {
         button.classList.add("active");
 
         $("customColor").value = color;
-
         $("brushDot").style.background = color;
 
         setTool("pen");
@@ -882,7 +995,7 @@ $("customColor").oninput = event => {
 };
 
 // ------------------------------------
-// BRUSH SIZE PREVIEW
+// BRUSH SIZE
 // ------------------------------------
 
 $("size").oninput = event => {
@@ -899,7 +1012,7 @@ $("size").oninput = event => {
 };
 
 // ------------------------------------
-// CLEAR ANNOTATIONS
+// CLEAR
 // ------------------------------------
 
 $("clear").onclick = () => {
@@ -916,7 +1029,7 @@ $("clear").onclick = () => {
 };
 
 // ------------------------------------
-// COPY / SAVE
+// COPY AND SAVE
 // ------------------------------------
 
 function getCombinedImage() {
@@ -1048,7 +1161,7 @@ document.addEventListener("keydown", event => {
 });
 
 // ------------------------------------
-// DRAGGABLE FLOATING TOOLBAR
+// DRAGGABLE TOOLBAR
 // ------------------------------------
 
 const toolbar = $("toolbar");
