@@ -63,10 +63,13 @@ html, body {
 
 #image {
     display: block;
-    pointer-events: none;
+    pointer-events: auto;
     user-select: none;
-    -webkit-user-drag: none;
+    -webkit-user-drag: auto;
+    cursor: grab;
 }
+
+#image:active { cursor: grabbing; }
 
 #annotations {
     position: absolute;
@@ -75,6 +78,24 @@ html, body {
     height: 100%;
     touch-action: none;
     cursor: crosshair;
+}
+
+/* The same live canvas stays on screen in both modes.
+   Edit mode gives the pointer to the annotation canvas;
+   Drag mode gives it to the actual image so Chrome can start a file drag. */
+body.editing #image {
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+
+body.editing #annotations {
+    pointer-events: auto;
+    visibility: visible;
+}
+
+body:not(.editing) #annotations {
+    pointer-events: none;
+    visibility: hidden;
 }
 
 /* TOOLBAR */
@@ -271,6 +292,77 @@ button svg {
     font-size: 10px;
 }
 
+/* Small bottom-right switch: OFF = drag/drop, ON = annotate */
+#modeBar {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    display: none;
+    z-index: 300;
+    user-select: none;
+}
+
+.modeSwitch {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px;
+    background: #171717;
+    border: 1px solid #383838;
+    border-radius: 999px;
+    box-shadow: 0 5px 24px #0009;
+    cursor: pointer;
+}
+
+#modeToggle {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.switchTrack {
+    position: relative;
+    display: block;
+    width: 46px;
+    height: 26px;
+    border-radius: 999px;
+    background: #454545;
+    border: 1px solid #5a5a5a;
+    transition: background .16s ease, border-color .16s ease;
+}
+
+.switchTrack::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #eee;
+    box-shadow: 0 1px 3px #0008;
+    transition: transform .16s ease;
+}
+
+#modeToggle:checked + .switchTrack {
+    background: #506c89;
+    border-color: #7194b6;
+}
+
+#modeToggle:checked + .switchTrack::after {
+    transform: translateX(20px);
+}
+
+#modeToggle:focus-visible + .switchTrack {
+    outline: 2px solid #a9c8e8;
+    outline-offset: 3px;
+}
+
 #feedback {
     position: fixed;
     bottom: 20px;
@@ -307,10 +399,17 @@ button svg {
     </div>
 
     <div id="stage">
-        <img id="image" draggable="false">
+        <img id="image" draggable="true">
         <canvas id="annotations"></canvas>
     </div>
 
+</div>
+
+<div id="modeBar">
+    <label class="modeSwitch" title="Toggle between drag & drop and editing">
+        <input id="modeToggle" type="checkbox" aria-label="Enable annotation editing">
+        <span class="switchTrack" aria-hidden="true"></span>
+    </label>
 </div>
 
 <div id="toolbar">
@@ -403,6 +502,7 @@ const ctx = canvas.getContext("2d");
 
 let image = null;
 let loaded = false;
+let editMode = false; // OFF = native image drag/drop; ON = annotate
 
 let color = "#ff3333";
 let brushSize = 8;
@@ -455,8 +555,10 @@ function loadImage(src) {
 
         image = img;
         loaded = true;
+        editMode = false;
 
         imageElement.src = src;
+        imageElement.draggable = true;
 
         imageElement.style.width = img.naturalWidth + "px";
         imageElement.style.height = img.naturalHeight + "px";
@@ -466,8 +568,11 @@ function loadImage(src) {
 
         stage.style.display = "block";
         $("message").style.display = "none";
-        $("toolbar").style.display = "flex";
+        $("toolbar").style.display = "none";
         $("zoomInfo").style.display = "flex";
+        $("modeBar").style.display = "block";
+        $("modeToggle").checked = false;
+        document.body.classList.remove("editing");
 
         resetHistory();
         fitImage();
@@ -482,41 +587,13 @@ function loadImage(src) {
 // ZOOM AND POSITION
 // ------------------------------------
 
-function clampPosition() {
-
-    const width = image.naturalWidth * scale;
-    const height = image.naturalHeight * scale;
-
-    /*
-       Allow the image to move almost completely
-       outside the viewport.
-
-       Horizontal:
-       - Right edge cannot pass the left edge.
-       - Left edge cannot pass the right edge.
-
-       Vertical:
-       - Bottom edge cannot pass the top edge.
-       - Top edge cannot pass the bottom edge.
-    */
-
-    panX = Math.max(
-        -width,
-        Math.min(viewport.clientWidth, panX)
-    );
-
-    panY = Math.max(
-        -height,
-        Math.min(viewport.clientHeight, panY)
-    );
-}
-
 function applyTransform() {
 
     if (!loaded) return;
 
-    clampPosition();
-
+    // Keep panning completely free on both axes. No edge clamp or
+    // direction/angle snapping: horizontal and vertical deltas are applied
+    // independently, including when the image moves beyond the viewport.
     stage.style.transform =
         `translate(${panX}px, ${panY}px) scale(${scale})`;
 
@@ -633,12 +710,17 @@ viewport.addEventListener("wheel", event => {
 
     } else {
 
-        if (event.shiftKey) {
-            panX -= event.deltaY;
-        } else {
-            panX -= event.deltaX;
-            panY -= event.deltaY;
-        }
+        // Trackpad and wheel panning: apply both axes independently.
+        // Normalize line/page wheel events without changing pixel-based
+        // trackpad gestures. No dominant-axis detection or angle lock.
+        const unit = event.deltaMode === 1
+            ? 16
+            : event.deltaMode === 2
+                ? viewport.clientHeight
+                : 1;
+
+        panX -= event.deltaX * unit;
+        panY -= event.deltaY * unit;
 
         applyTransform();
     }
@@ -670,11 +752,11 @@ window.addEventListener("resize", () => {
 // PAN
 // ------------------------------------
 
-function startPan(event) {
+function startPan(event, captureTarget = canvas) {
 
     panning = true;
 
-    canvas.setPointerCapture(event.pointerId);
+    captureTarget.setPointerCapture(event.pointerId);
 
     lastPointer = {
         x: event.clientX,
@@ -741,12 +823,12 @@ function setupBrush() {
 
 canvas.addEventListener("pointerdown", event => {
 
-    if (!loaded) return;
+    if (!loaded || !editMode) return;
 
     if (event.ctrlKey || spaceDown || event.button === 1) {
 
         event.preventDefault();
-        startPan(event);
+        startPan(event, canvas);
         return;
     }
 
@@ -769,7 +851,22 @@ canvas.addEventListener("pointerdown", event => {
 
 });
 
-canvas.addEventListener("pointermove", event => {
+// In drag mode a normal left-button drag is left untouched for Chromium's
+// native HTML drag-and-drop pipeline. Space/Ctrl/middle-drag still pans.
+imageElement.addEventListener("pointerdown", event => {
+
+    if (!loaded || editMode) return;
+
+    if (event.ctrlKey || spaceDown || event.button === 1) {
+        event.preventDefault();
+        startPan(event, imageElement);
+    }
+
+});
+
+// Pointer capture may be on either the canvas (drawing) or image (panning).
+// Listen at the viewport so both interaction paths share the same handlers.
+viewport.addEventListener("pointermove", event => {
 
     if (panning) {
         movePan(event);
@@ -798,9 +895,9 @@ function stopInteraction() {
     stopPan();
 }
 
-canvas.addEventListener("pointerup", stopInteraction);
-canvas.addEventListener("pointercancel", stopInteraction);
-canvas.addEventListener("lostpointercapture", stopInteraction);
+viewport.addEventListener("pointerup", stopInteraction);
+viewport.addEventListener("pointercancel", stopInteraction);
+viewport.addEventListener("lostpointercapture", stopInteraction);
 
 // ------------------------------------
 // SPACE BAR PAN
@@ -1027,6 +1124,51 @@ $("clear").onclick = () => {
 
     addHistoryAction(before, after);
 };
+
+// ------------------------------------
+// NATIVE IMAGE DRAG & DROP
+// ------------------------------------
+// Intentionally no dragstart handler and no DataTransfer manipulation.
+// In drag mode, #image is an ordinary draggable HTMLImageElement. Chromium
+// supplies its normal image drag payload and drag preview itself.
+
+// ------------------------------------
+// EDIT / DRAG MODE SWITCH
+// ------------------------------------
+
+function setEditMode(enabled) {
+
+    if (!loaded) return;
+
+    editMode = Boolean(enabled);
+    document.body.classList.toggle("editing", editMode);
+    $("modeToggle").checked = editMode;
+    $("toolbar").style.display = editMode ? "flex" : "none";
+
+    // Editing: show the original image plus the live annotation canvas.
+    // Dragging: bake the current annotations into the IMG source, then let
+    // Chromium perform its built-in image drag exactly as it does on a normal
+    // draggable <img>. No synthetic File, drag ghost, or DataTransfer API.
+    if (editMode) {
+        imageElement.src = image.src;
+        imageElement.draggable = false;
+    } else {
+        const combined = getCombinedImage();
+        if (combined) imageElement.src = combined.toDataURL("image/png");
+        imageElement.draggable = true;
+    }
+
+    // Keep the current pan and zoom exactly as they are when switching.
+    imageElement.style.cursor = editMode ? "default" : "grab";
+    canvas.style.cursor = tool === "eraser" ? "cell" : "crosshair";
+
+    // Finish any active pointer interaction before changing its target.
+    stopInteraction();
+}
+
+$("modeToggle").addEventListener("change", event => {
+    setEditMode(event.target.checked);
+});
 
 // ------------------------------------
 // COPY AND SAVE
